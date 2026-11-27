@@ -1,0 +1,145 @@
+diff --git a/main.go b/main.go
+index 99e4139..288d67c 100644
+--- a/main.go
++++ b/main.go
+@@ -6,6 +6,7 @@ import (
+ 	"log/slog"
+ 	"os"
+ 	"path/filepath"
++	"strconv"
+ 	"strings"
+ 
+ 	"github.com/richardartoul/gobuildcache/pkg/backends"
+@@ -32,6 +33,8 @@ var (
+ 	readOnly        bool
+ )
+ 
++var maxConcurrentPuts int
++
+ func main() {
+ 	// Check if we have a subcommand
+ 	if len(os.Args) > 1 && !strings.HasPrefix(os.Args[1], "-") {
+@@ -98,6 +101,7 @@ func runServerCommand() {
+ 	serverFlags.Float64Var(&errorRate, "error-rate", errorRateDefault, "Error injection rate (0.0-1.0) for testing error handling (env: ERROR_RATE)")
+ 	serverFlags.BoolVar(&compression, "compression", compressionDefault, "Enable LZ4 compression for backend storage (env: COMPRESSION)")
+ 	serverFlags.BoolVar(&asyncBackend, "async-backend", asyncBackendDefault, "Enable async backend writer for non-blocking PUT operations (env: ASYNC_BACKEND)")
++	serverFlags.IntVar(&maxConcurrentPuts, "max-concurrent-puts", getEnvIntWithPrefix("MAX_CONCURRENT_PUTS", 0), "Maximum async backend PUTs in flight, 0 for 128 per GOMAXPROCS (env: MAX_CONCURRENT_PUTS)")
+ 	serverFlags.BoolVar(&readOnly, "read-only", readOnlyDefault, "Read-only mode: allow cache reads but skip writes (env: READ_ONLY)")
+ 
+ 	serverFlags.Usage = func() {
+@@ -125,6 +129,7 @@ func runServerCommand() {
+ 		fmt.Fprintf(os.Stderr, "  AZURE_STORAGE_CONNECTION_STRING  Azure connection string (takes precedence over AZURE_ACCOUNT)\n")
+ 		fmt.Fprintf(os.Stderr, "  COMPRESSION      Enable LZ4 compression (true/false)\n")
+ 		fmt.Fprintf(os.Stderr, "  ASYNC_BACKEND    Enable async backend writer (true/false)\n")
++		fmt.Fprintf(os.Stderr, "  MAX_CONCURRENT_PUTS  Maximum async backend PUTs in flight (0 for 128 per GOMAXPROCS)\n")
+ 		fmt.Fprintf(os.Stderr, "  READ_ONLY        Read-only mode: allow reads, skip writes (true/false)\n")
+ 		fmt.Fprintf(os.Stderr, "\nNote: Command-line flags take precedence over environment variables.\n")
+ 		fmt.Fprintf(os.Stderr, "\nExamples:\n")
+@@ -471,7 +476,7 @@ func createBackend() (backends.Backend, error) {
+ 		logger := slog.New(slog.NewTextHandler(os.Stderr, &slog.HandlerOptions{
+ 			Level: logLevel,
+ 		}))
+-		backend = backends.NewAsyncBackendWriter(backend, logger)
++		backend = backends.NewAsyncBackendWriter(backend, logger, maxConcurrentPuts)
+ 		if debug {
+ 			fmt.Fprintf(os.Stderr, "[INFO] Async backend writer enabled\n")
+ 		}
+@@ -621,3 +626,12 @@ func getEnvFloatWithPrefix(key string, defaultValue float64) float64 {
+ 	}
+ 	return getEnvFloat(key, defaultValue)
+ }
++
++func getEnvIntWithPrefix(key string, defaultValue int) int {
++	for _, name := range []string{"GOBUILDCACHE_" + key, key} {
++		if value, err := strconv.Atoi(os.Getenv(name)); err == nil {
++			return value
++		}
++	}
++	return defaultValue
++}
+diff --git a/pkg/backends/async_backend.go b/pkg/backends/async_backend.go
+index 42dfdc2..3472eb3 100644
+--- a/pkg/backends/async_backend.go
++++ b/pkg/backends/async_backend.go
+@@ -20,9 +20,12 @@ type AsyncBackendWriter struct {
+ 	semaphore chan struct{}
+ 	wg        sync.WaitGroup
+ 
++	reportOnce sync.Once
++
+ 	// Stats
+ 	startedPuts  atomic.Int64
+ 	failedPuts   atomic.Int64
++	droppedPuts  atomic.Int64
+ 	successPuts  atomic.Int64
+ 	totalPutTime atomic.Int64 // microseconds
+ }
+@@ -30,11 +33,16 @@ type AsyncBackendWriter struct {
+ func NewAsyncBackendWriter(
+ 	backend Backend,
+ 	logger *slog.Logger,
++	maxConcurrentPuts int,
+ ) *AsyncBackendWriter {
++	if maxConcurrentPuts <= 0 {
++		maxConcurrentPuts = 128 * runtime.GOMAXPROCS(0)
++	}
++
+ 	return &AsyncBackendWriter{
+ 		backend:   backend,
+ 		logger:    logger,
+-		semaphore: make(chan struct{}, 128*runtime.GOMAXPROCS(0)),
++		semaphore: make(chan struct{}, maxConcurrentPuts),
+ 	}
+ }
+ 
+@@ -46,7 +54,8 @@ func (abw *AsyncBackendWriter) Put(actionID, outputID []byte, body io.Reader, bo
+ 	case abw.semaphore <- struct{}{}:
+ 		// Successfully acquired
+ 	default:
+-		return fmt.Errorf("too many concurrent PUT operations")
++		abw.droppedPuts.Add(1)
++		return nil
+ 	}
+ 
+ 	// Copy the body data since we're processing asynchronously
+@@ -70,7 +79,7 @@ func (abw *AsyncBackendWriter) Put(actionID, outputID []byte, body io.Reader, bo
+ 
+ 		if err != nil {
+ 			abw.failedPuts.Add(1)
+-			abw.logger.Warn("async backend PUT failed",
++			abw.logger.Debug("async backend PUT failed",
+ 				"actionID", fmt.Sprintf("%x", actionID[:min(8, len(actionID))]),
+ 				"size", bodySize,
+ 				"duration", duration,
+@@ -104,6 +113,15 @@ func (abw *AsyncBackendWriter) Close() error {
+ 	// Wait for all in-flight PUTs to finish
+ 	abw.wg.Wait()
+ 
++	abw.reportOnce.Do(func() {
++		if failed, dropped := abw.failedPuts.Load(), abw.droppedPuts.Load(); failed > 0 || dropped > 0 {
++			abw.logger.Warn("async backend PUTs incomplete",
++				"startedPuts", abw.startedPuts.Load(),
++				"failedPuts", failed,
++				"droppedPuts", dropped)
++		}
++	})
++
+ 	// Close the underlying backend
+ 	err := abw.backend.Close()
+ 
+@@ -127,6 +145,7 @@ func (abw *AsyncBackendWriter) Stats() AsyncBackendStats {
+ 		StartedPuts:        abw.startedPuts.Load(),
+ 		SuccessPuts:        abw.successPuts.Load(),
+ 		FailedPuts:         abw.failedPuts.Load(),
++		DroppedPuts:        abw.droppedPuts.Load(),
+ 		TotalPutTimeMicros: abw.totalPutTime.Load(),
+ 	}
+ }
+@@ -136,6 +155,7 @@ type AsyncBackendStats struct {
+ 	StartedPuts        int64
+ 	SuccessPuts        int64
+ 	FailedPuts         int64
++	DroppedPuts        int64
+ 	TotalPutTimeMicros int64
+ }
+ 

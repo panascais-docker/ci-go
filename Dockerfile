@@ -16,9 +16,10 @@ ARG GOLANGCI_LINT_SHA256_AMD64
 ARG GOLANGCI_LINT_SHA256_ARM64
 ARG GOVULNCHECK_VERSION
 
-RUN apk add --no-cache curl
+RUN apk add --no-cache curl patch
 
 WORKDIR /downloads
+COPY patches /patches
 RUN set -eu && \
     case $BUILDARCH in \
     amd64) go=$BUILDER_GO_SHA256_AMD64 ;; \
@@ -33,9 +34,15 @@ RUN set -eu && \
     download golangci-lint.tar.gz "https://github.com/golangci/golangci-lint/releases/download/v$GOLANGCI_LINT_VERSION/golangci-lint-$GOLANGCI_LINT_VERSION-linux-$TARGETARCH.tar.gz" "$lint" && \
     tar -xzf go.tar.gz -C /usr/local && \
     tar -xzf golangci-lint.tar.gz && \
-    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-trimpath GOTOOLCHAIN=local /usr/local/go/bin/go install -ldflags='-s -w' "github.com/richardartoul/gobuildcache@v$GOBUILDCACHE_VERSION" && \
-    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-trimpath GOTOOLCHAIN=local /usr/local/go/bin/go install -ldflags='-s -w' "golang.org/x/vuln/cmd/govulncheck@v$GOVULNCHECK_VERSION" && \
     mkdir /out && \
+    gobuildcache="github.com/richardartoul/gobuildcache@v$GOBUILDCACHE_VERSION" && \
+    GOTOOLCHAIN=local /usr/local/go/bin/go mod download "$gobuildcache" && \
+    cp -R "$(/usr/local/go/bin/go env GOMODCACHE)/$gobuildcache" gobuildcache && \
+    chmod -R u+w gobuildcache && \
+    (cd gobuildcache && \
+    patch -p1 -i /patches/gobuildcache.patch && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-trimpath GOTOOLCHAIN=local /usr/local/go/bin/go build -ldflags='-s -w' -o /out/gobuildcache .) && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-trimpath GOTOOLCHAIN=local /usr/local/go/bin/go install -ldflags='-s -w' "golang.org/x/vuln/cmd/govulncheck@v$GOVULNCHECK_VERSION" && \
     find /root/go/bin -type f -exec mv {} /out/ \; && \
     mv "golangci-lint-$GOLANGCI_LINT_VERSION-linux-$TARGETARCH/golangci-lint" /out/
 
@@ -104,7 +111,7 @@ RUN mkdir -p /go/bin /go/src && \
 
 # smoke tests
 RUN go version && \
-    gobuildcache -h 2> /dev/null && \
+    gobuildcache -h 2>&1 | grep -q -- -max-concurrent-puts && \
     golangci-lint version && \
     govulncheck -version
 

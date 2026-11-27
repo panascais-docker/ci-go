@@ -22,6 +22,7 @@ func TestBaseFingerprint(t *testing.T) {
 		},
 		toolPins:   configuration{"gobuildcache": {"version": "1.9.0"}},
 		dockerfile: "sha256:d",
+		patches:    "sha256:p",
 	}
 
 	expected := fingerprint(map[string]string{
@@ -31,6 +32,7 @@ func TestBaseFingerprint(t *testing.T) {
 		"builder.amd64":        "sha256:b",
 		"builder.arm64":        "sha256:c",
 		"dockerfile":           "sha256:d",
+		"patches":              "sha256:p",
 		"gobuildcache.version": "1.9.0",
 	})
 	if actual := sources.baseFingerprint("alpine", "arm64"); actual != expected {
@@ -59,7 +61,7 @@ func TestLineFingerprint(t *testing.T) {
 	}
 }
 
-func TestSmokeFingerprint(t *testing.T) {
+func TestDirectoryFingerprint(t *testing.T) {
 	t.Chdir(t.TempDir())
 
 	write := func(path, content string) {
@@ -75,7 +77,7 @@ func TestSmokeFingerprint(t *testing.T) {
 	write("smoke/go.mod", "module smoke")
 	write("smoke/cgo/main.go", "package main")
 
-	before, err := smokeFingerprint()
+	before, err := directoryFingerprint("smoke")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -85,11 +87,11 @@ func TestSmokeFingerprint(t *testing.T) {
 		"cgo/main.go": "sha256:512843855fcc92a51c810b1b58e0731c01eac9a6a23c157bfa02aad71edffbe7",
 	})
 	if before != expected {
-		t.Errorf("smokeFingerprint() = %s, expected %s", before, expected)
+		t.Errorf("directoryFingerprint(smoke) = %s, expected %s", before, expected)
 	}
 
 	write("smoke/cgo/main.go", "package main\n\nfunc main() {}")
-	if after, err := smokeFingerprint(); err != nil || after == before {
-		t.Errorf("smokeFingerprint() after editing a source = %s, %v, expected a change", after, err)
+	if after, err := directoryFingerprint("smoke"); err != nil || after == before {
+		t.Errorf("directoryFingerprint(smoke) after editing a source = %s, %v, expected a change", after, err)
 	}
 }

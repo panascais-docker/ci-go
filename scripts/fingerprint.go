@@ -12,10 +12,11 @@ import (
 )
 
 const (
-	dockerfile     = "Dockerfile"
-	smokeDirectory = "smoke"
-	baseLabel      = "net.panascais.docker.ci-go.base-fingerprint"
-	lineAnnotation = "net.panascais.docker.ci-go.fingerprint"
+	dockerfile       = "Dockerfile"
+	patchesDirectory = "patches"
+	smokeDirectory   = "smoke"
+	baseLabel        = "net.panascais.docker.ci-go.base-fingerprint"
+	lineAnnotation   = "net.panascais.docker.ci-go.fingerprint"
 )
 
 type sources struct {
@@ -23,6 +24,7 @@ type sources struct {
 	lines      configuration
 	toolPins   configuration
 	dockerfile string
+	patches    string
 	smoke      string
 }
 
@@ -47,12 +49,17 @@ func readSources() (sources, error) {
 		return sources{}, err
 	}
 
-	smoke, err := smokeFingerprint()
+	patches, err := directoryFingerprint(patchesDirectory)
 	if err != nil {
 		return sources{}, err
 	}
 
-	return sources{basePins: basePins, lines: lines, toolPins: toolPins, dockerfile: dockerfileDigest, smoke: smoke}, nil
+	smoke, err := directoryFingerprint(smokeDirectory)
+	if err != nil {
+		return sources{}, err
+	}
+
+	return sources{basePins: basePins, lines: lines, toolPins: toolPins, dockerfile: dockerfileDigest, patches: patches, smoke: smoke}, nil
 }
 
 func (sources sources) baseFingerprint(variant, architecture string) string {
@@ -60,6 +67,7 @@ func (sources sources) baseFingerprint(variant, architecture string) string {
 		"architecture": architecture,
 		"base":         sources.basePins[variant]["image"] + "@" + sources.basePins[variant]["digest"],
 		"dockerfile":   sources.dockerfile,
+		"patches":      sources.patches,
 	}
 
 	for field, value := range sources.lines[slices.MaxFunc(sortedKeys(sources.lines), compareKeys)] {
@@ -91,14 +99,14 @@ func (sources sources) lineFingerprint(line string, baseDigests map[string]strin
 	return fingerprint(values)
 }
 
-func smokeFingerprint() (string, error) {
+func directoryFingerprint(directory string) (string, error) {
 	values := map[string]string{}
-	err := filepath.WalkDir(smokeDirectory, func(path string, entry fs.DirEntry, err error) error {
+	err := filepath.WalkDir(directory, func(path string, entry fs.DirEntry, err error) error {
 		if err != nil || entry.IsDir() {
 			return err
 		}
 
-		relative, err := filepath.Rel(smokeDirectory, path)
+		relative, err := filepath.Rel(directory, path)
 		if err != nil {
 			return err
 		}

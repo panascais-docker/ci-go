@@ -33,7 +33,7 @@ For example `1.27` and `1.27-trixie` are Go 1.27 on Debian trixie, `1.27.4-alpin
 | `golangci-lint` | [github.com/golangci/golangci-lint](https://github.com/golangci/golangci-lint)         |
 | `govulncheck`   | [golang.org/x/vuln](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)              |
 
-All three are static binaries in `/usr/local/bin` and present in every image. `gobuildcache` and `govulncheck` are built once from source. `golangci-lint` is the official release binary, because building it with another Go than its release can change what it reports. The Go toolchain lives in `/usr/local/go` and is checked against the sha256 published on go.dev. For cgo and `go test -race` there is a C toolchain with `gcc` and `pkg-config`. `git`, `curl` and `openssh-client` cover private modules.
+All three are static binaries in `/usr/local/bin` and present in every image. `gobuildcache` and `govulncheck` are built once from source, `gobuildcache` with [`patches/gobuildcache.patch`](patches/gobuildcache.patch) applied. `golangci-lint` is the official release binary, because building it with another Go than its release can change what it reports. The Go toolchain lives in `/usr/local/go` and is checked against the sha256 published on go.dev. For cgo and `go test -race` there is a C toolchain with `gcc` and `pkg-config`. `git`, `curl` and `openssh-client` cover private modules.
 
 ## Usage
 
@@ -85,6 +85,8 @@ variables:
   GOBUILDCACHE_BACKEND_TYPE: s3
   GOBUILDCACHE_S3_BUCKET: my-cache-bucket
 ```
+
+Uploads to the backend run in the background. Upstream allows 128 per CPU in flight, which can overwhelm a small self-hosted S3. The patched build reads `GOBUILDCACHE_MAX_CONCURRENT_PUTS` to lower that limit, drops uploads beyond it since the local cache already holds them, and reports failed and dropped uploads in one warning on exit instead of one per upload.
 
 ## Build
 
