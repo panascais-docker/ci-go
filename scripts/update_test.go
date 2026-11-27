@@ -87,6 +87,29 @@ func TestPin(t *testing.T) {
 	if _, err := gobuildcache.pin([]githubRelease{{TagName: "v1.10.0", Prerelease: true}}); err == nil {
 		t.Error("pin() without a stable release succeeded, expected an error")
 	}
+
+	digest := func(character string) string { return "sha256:" + strings.Repeat(character, 64) }
+	golangciLint := tools[1]
+
+	pin, err = golangciLint.pin([]githubRelease{
+		{TagName: "v1.64.8", Assets: []githubAsset{{Name: "golangci-lint-1.64.8-linux-amd64.tar.gz", Digest: digest("0")}}},
+		{TagName: "v2.15.0", Assets: []githubAsset{
+			{Name: "golangci-lint-2.15.0-darwin-arm64.tar.gz", Digest: digest("0")},
+			{Name: "golangci-lint-2.15.0-linux-amd64.tar.gz", Digest: digest("a")},
+			{Name: "golangci-lint-2.15.0-linux-arm64.tar.gz", Digest: digest("b")},
+		}},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if expected := map[string]string{"version": "2.15.0", "amd64": digest("a"), "arm64": digest("b")}; !maps.Equal(pin, expected) {
+		t.Errorf("pin() = %v, expected %v", pin, expected)
+	}
+
+	if _, err := golangciLint.pin([]githubRelease{{TagName: "v2.15.0", Assets: []githubAsset{{Name: "golangci-lint-2.15.0-linux-amd64.tar.gz", Digest: digest("a")}}}}); err == nil {
+		t.Error("pin() without an arm64 asset succeeded, expected an error")
+	}
 }
 
 func TestSortedKeys(t *testing.T) {

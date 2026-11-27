@@ -2,6 +2,7 @@ package main
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -21,8 +22,9 @@ import (
 )
 
 const (
-	minimumLine = "1.24"
-	releasesURL = "https://go.dev/dl/?mode=json&include=all"
+	minimumLine    = "1.24"
+	releasesURL    = "https://go.dev/dl/?mode=json&include=all"
+	moduleProxyURL = "https://proxy.golang.org/"
 )
 
 var (
@@ -35,6 +37,8 @@ var (
 	}
 	tools = []tool{
 		{name: "gobuildcache", repository: "richardartoul/gobuildcache", release: regexp.MustCompile(`^v(1\.\d+\.\d+)$`)},
+		{name: "golangci-lint", repository: "golangci/golangci-lint", release: regexp.MustCompile(`^v(2\.\d+\.\d+)$`), asset: "golangci-lint-%s-linux-%s.tar.gz"},
+		{name: "govulncheck", module: "golang.org/x/vuln", release: regexp.MustCompile(`^v(1\.\d+\.\d+)$`)},
 	}
 )
 
@@ -47,13 +51,21 @@ type base struct {
 type tool struct {
 	name       string
 	repository string
+	module     string
 	release    *regexp.Regexp
+	asset      string
 }
 
 type githubRelease struct {
-	TagName    string `json:"tag_name"`
-	Draft      bool   `json:"draft"`
-	Prerelease bool   `json:"prerelease"`
+	TagName    string        `json:"tag_name"`
+	Draft      bool          `json:"draft"`
+	Prerelease bool          `json:"prerelease"`
+	Assets     []githubAsset `json:"assets"`
+}
+
+type githubAsset struct {
+	Name   string `json:"name"`
+	Digest string `json:"digest"`
 }
 
 type goRelease struct {
@@ -285,14 +297,9 @@ func registryOptions(ctx context.Context) []crane.Option {
 func resolveTools(ctx context.Context) (configuration, error) {
 	pins := configuration{}
 	for _, tool := range tools {
-		content, err := fetch(ctx, "https://api.github.com/repos/"+tool.repository+"/releases", githubHeaders())
+		releases, err := tool.releases(ctx)
 		if err != nil {
 			return nil, err
-		}
-
-		var releases []githubRelease
-		if err := json.Unmarshal(content, &releases); err != nil {
-			return nil, fmt.Errorf("parsing %s releases: %w", tool.repository, err)
 		}
 
 		pin, err := tool.pin(releases)
@@ -306,6 +313,36 @@ func resolveTools(ctx context.Context) (configuration, error) {
 	return pins, nil
 }
 
+func (tool tool) releases(ctx context.Context) ([]githubRelease, error) {
+	if tool.module != "" {
+		content, err := fetch(ctx, moduleProxyURL+tool.module+"/@latest", nil)
+		if err != nil {
+			return nil, err
+		}
+
+		var latest struct {
+			Version string `json:"Version"`
+		}
+		if err := json.Unmarshal(content, &latest); err != nil {
+			return nil, fmt.Errorf("parsing %s latest version: %w", tool.module, err)
+		}
+
+		return []githubRelease{{TagName: latest.Version}}, nil
+	}
+
+	content, err := fetch(ctx, "https://api.github.com/repos/"+tool.repository+"/releases", githubHeaders())
+	if err != nil {
+		return nil, err
+	}
+
+	var releases []githubRelease
+	if err := json.Unmarshal(content, &releases); err != nil {
+		return nil, fmt.Errorf("parsing %s releases: %w", tool.repository, err)
+	}
+
+	return releases, nil
+}
+
 func (tool tool) pin(releases []githubRelease) (map[string]string, error) {
 	for _, release := range releases {
 		match := tool.release.FindStringSubmatch(release.TagName)
@@ -313,10 +350,25 @@ func (tool tool) pin(releases []githubRelease) (map[string]string, error) {
 			continue
 		}
 
-		return map[string]string{"version": match[1]}, nil
+		pin := map[string]string{"version": match[1]}
+		if tool.asset == "" {
+			return pin, nil
+		}
+
+		for _, architecture := range architectures {
+			asset := fmt.Sprintf(tool.asset, match[1], architecture)
+			index := slices.IndexFunc(release.Assets, func(candidate githubAsset) bool { return candidate.Name == asset })
+			if index < 0 || !digestPattern.MatchString(release.Assets[index].Digest) {
+				return nil, fmt.Errorf("%s %s has no %s with a sha256 digest", tool.name, match[1], asset)
+			}
+
+			pin[architecture] = release.Assets[index].Digest
+		}
+
+		return pin, nil
 	}
 
-	return nil, fmt.Errorf("no %s release found in %s", tool.name, tool.repository)
+	return nil, fmt.Errorf("no %s release found in %s", tool.name, cmp.Or(tool.repository, tool.module))
 }
 
 func githubHeaders() map[string]string {

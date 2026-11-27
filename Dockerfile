@@ -11,6 +11,10 @@ ARG BUILDER_GO_VERSION
 ARG BUILDER_GO_SHA256_AMD64
 ARG BUILDER_GO_SHA256_ARM64
 ARG GOBUILDCACHE_VERSION
+ARG GOLANGCI_LINT_VERSION
+ARG GOLANGCI_LINT_SHA256_AMD64
+ARG GOLANGCI_LINT_SHA256_ARM64
+ARG GOVULNCHECK_VERSION
 
 RUN apk add --no-cache curl
 
@@ -20,12 +24,20 @@ RUN set -eu && \
     amd64) go=$BUILDER_GO_SHA256_AMD64 ;; \
     arm64) go=$BUILDER_GO_SHA256_ARM64 ;; \
     esac && \
+    case $TARGETARCH in \
+    amd64) lint=$GOLANGCI_LINT_SHA256_AMD64 ;; \
+    arm64) lint=$GOLANGCI_LINT_SHA256_ARM64 ;; \
+    esac && \
     download() { curl -fsSL --retry 5 --retry-all-errors -o "$1" "$2" && echo "${3#sha256:}  $1" | sha256sum -c -s; } && \
     download go.tar.gz "https://dl.google.com/go/go$BUILDER_GO_VERSION.linux-$BUILDARCH.tar.gz" "$go" && \
+    download golangci-lint.tar.gz "https://github.com/golangci/golangci-lint/releases/download/v$GOLANGCI_LINT_VERSION/golangci-lint-$GOLANGCI_LINT_VERSION-linux-$TARGETARCH.tar.gz" "$lint" && \
     tar -xzf go.tar.gz -C /usr/local && \
+    tar -xzf golangci-lint.tar.gz && \
     CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-trimpath GOTOOLCHAIN=local /usr/local/go/bin/go install -ldflags='-s -w' "github.com/richardartoul/gobuildcache@v$GOBUILDCACHE_VERSION" && \
+    CGO_ENABLED=0 GOOS=linux GOARCH=$TARGETARCH GOFLAGS=-trimpath GOTOOLCHAIN=local /usr/local/go/bin/go install -ldflags='-s -w' "golang.org/x/vuln/cmd/govulncheck@v$GOVULNCHECK_VERSION" && \
     mkdir /out && \
-    mv "$(find /root/go/bin -type f)" /out/gobuildcache
+    find /root/go/bin -type f -exec mv {} /out/ \; && \
+    mv "golangci-lint-$GOLANGCI_LINT_VERSION-linux-$TARGETARCH/golangci-lint" /out/
 
 FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.24 AS go
 
@@ -70,7 +82,7 @@ RUN apt-get update && \
 
 FROM ${SYSTEM} AS base
 
-COPY --from=tools /out/gobuildcache /usr/local/bin/gobuildcache
+COPY --from=tools /out/ /usr/local/bin/
 
 ARG BASE_FINGERPRINT
 
@@ -92,7 +104,9 @@ RUN mkdir -p /go/bin /go/src && \
 
 # smoke tests
 RUN go version && \
-    gobuildcache -h 2> /dev/null
+    gobuildcache -h 2> /dev/null && \
+    golangci-lint version && \
+    govulncheck -version
 
 FROM toolchain AS smoke
 
@@ -101,6 +115,9 @@ COPY smoke ./
 RUN set -eu && \
     test -z "$(gofmt -l .)" && \
     go vet ./... && \
+    golangci-lint fmt --diff ./... && \
+    golangci-lint run ./... && \
+    govulncheck ./... && \
     go test ./... && \
     CGO_ENABLED=0 go build -o /tmp/smoke . && \
     if readelf -l /tmp/smoke | grep -q INTERP; then echo "smoke binary is dynamically linked" >&2; exit 1; fi && \

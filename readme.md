@@ -6,7 +6,7 @@
 [![Docker Image Size](https://img.shields.io/docker/image-size/panascais/ci-go.svg?style=flat-square)](https://hub.docker.com/r/panascais/ci-go)
 [![License](https://img.shields.io/github/license/panascais-docker/ci-go.svg?style=flat-square)](https://hub.docker.com/r/panascais/ci-go)
 
-Go CI images for `linux/amd64` and `linux/arm64`. Each image installs the official Go toolchain from [go.dev](https://go.dev/dl/) on Debian trixie or alpine 3.24. They come with [`gobuildcache`](https://github.com/richardartoul/gobuildcache) for a shared build cache, and `CGO_ENABLED=0 go build` produces a static binary without extra setup.
+Go CI images for `linux/amd64` and `linux/arm64`. Each image installs the official Go toolchain from [go.dev](https://go.dev/dl/) on Debian trixie or alpine 3.24. They come with [`gobuildcache`](https://github.com/richardartoul/gobuildcache) for a shared build cache, [`golangci-lint`](https://golangci-lint.run) for linting and [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) for known vulnerabilities. `CGO_ENABLED=0 go build` produces a static binary without extra setup.
 
 | **Tag:**    | **Command:**                       | **Go Version:** | **Variants:**      |
 | ----------- | ---------------------------------- | --------------- | ------------------ |
@@ -27,11 +27,13 @@ For example `1.27` and `1.27-trixie` are Go 1.27 on Debian trixie, `1.27.4-alpin
 
 ## Included tools
 
-| **Name:**      | **Source:**                                                                            |
-| -------------- | -------------------------------------------------------------------------------------- |
-| `gobuildcache` | [github.com/richardartoul/gobuildcache](https://github.com/richardartoul/gobuildcache) |
+| **Name:**       | **Source:**                                                                            |
+| --------------- | -------------------------------------------------------------------------------------- |
+| `gobuildcache`  | [github.com/richardartoul/gobuildcache](https://github.com/richardartoul/gobuildcache) |
+| `golangci-lint` | [github.com/golangci/golangci-lint](https://github.com/golangci/golangci-lint)         |
+| `govulncheck`   | [golang.org/x/vuln](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck)              |
 
-`gobuildcache` is a static binary in `/usr/local/bin`, built once from source and present in every image. The Go toolchain lives in `/usr/local/go` and is checked against the sha256 published on go.dev. For cgo and `go test -race` there is a C toolchain with `gcc` and `pkg-config`. `git`, `curl` and `openssh-client` cover private modules.
+All three are static binaries in `/usr/local/bin` and present in every image. `gobuildcache` and `govulncheck` are built once from source. `golangci-lint` is the official release binary, because building it with another Go than its release can change what it reports. The Go toolchain lives in `/usr/local/go` and is checked against the sha256 published on go.dev. For cgo and `go test -race` there is a C toolchain with `gcc` and `pkg-config`. `git`, `curl` and `openssh-client` cover private modules.
 
 ## Usage
 
@@ -90,9 +92,9 @@ variables:
 go run ./scripts build 1.27
 ```
 
-This builds the base images inline, smoke tests every variant of a line for the local architecture and loads the images. The smoke test checks [`smoke/`](smoke), a module without dependencies, with `gofmt` and `go vet`, runs its tests, builds it as a static binary and with cgo, runs the tests with `-race`, cross builds it for the other architecture and rebuilds it through `gobuildcache` to check for cache hits. Pass `--platform linux/amd64` to run the same on Apple Silicon through emulation.
+This builds the base images inline, smoke tests every variant of a line for the local architecture and loads the images. The smoke test checks [`smoke/`](smoke), a module without dependencies, with `gofmt`, `go vet`, `golangci-lint fmt` and `golangci-lint run`, scans it with `govulncheck`, runs its tests, builds it as a static binary and with cgo, runs the tests with `-race`, cross builds it for the other architecture and rebuilds it through `gobuildcache` to check for cache hits. Pass `--platform linux/amd64` to run the same on Apple Silicon through emulation.
 
-`configuration/bases.json` pins the alpine and Debian images by digest, `configuration/lines.json` pins the Go version of each line and its sha256 per architecture, and `configuration/tools.json` pins the tool versions. `go run ./scripts update` refreshes all three. `gobuildcache` is built with the newest line, and the Go checksum database verifies its modules.
+`configuration/bases.json` pins the alpine and Debian images by digest, `configuration/lines.json` pins the Go version of each line and its sha256 per architecture, and `configuration/tools.json` pins the tool versions and the sha256 of the `golangci-lint` release archive per architecture. `go run ./scripts update` refreshes all three. `gobuildcache` and `govulncheck` are built with the newest line, and the Go checksum database verifies their modules. The `golangci-lint` archive is checked against the sha256 GitHub publishes for the release asset.
 
 GitHub Actions splits the work into four jobs:
 

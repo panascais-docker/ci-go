@@ -59,15 +59,23 @@ func TestBuildArguments(t *testing.T) {
 		"1.27": {"version": "1.27.4", "amd64": "sha256:c", "arm64": "sha256:d"},
 	}
 
-	arguments := buildArguments(configuration{"gobuildcache": {"version": "1.9.0"}}, lines, "local")
+	toolPins := configuration{
+		"gobuildcache":  {"version": "1.9.0"},
+		"golangci-lint": {"version": "2.15.0", "amd64": "sha256:e", "arm64": "sha256:f"},
+	}
+
+	arguments := buildArguments(toolPins, lines, "local")
 	delete(arguments, "BUILD_DATE")
 
 	expected := map[string]string{
-		"BUILDER_GO_VERSION":      "1.27.4",
-		"BUILDER_GO_SHA256_AMD64": "sha256:c",
-		"BUILDER_GO_SHA256_ARM64": "sha256:d",
-		"GOBUILDCACHE_VERSION":    "1.9.0",
-		"VCS_REF":                 "local",
+		"BUILDER_GO_VERSION":         "1.27.4",
+		"BUILDER_GO_SHA256_AMD64":    "sha256:c",
+		"BUILDER_GO_SHA256_ARM64":    "sha256:d",
+		"GOBUILDCACHE_VERSION":       "1.9.0",
+		"GOLANGCI_LINT_VERSION":      "2.15.0",
+		"GOLANGCI_LINT_SHA256_AMD64": "sha256:e",
+		"GOLANGCI_LINT_SHA256_ARM64": "sha256:f",
+		"VCS_REF":                    "local",
 	}
 	if !maps.Equal(arguments, expected) {
 		t.Errorf("buildArguments() = %v, expected %v", arguments, expected)

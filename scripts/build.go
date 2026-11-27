@@ -219,7 +219,13 @@ func buildArguments(toolPins, lines configuration, revision string) map[string]s
 	}
 
 	for name, pin := range toolPins {
-		arguments[argumentPrefix(name)+"_VERSION"] = pin["version"]
+		prefix := argumentPrefix(name)
+		arguments[prefix+"_VERSION"] = pin["version"]
+		for _, architecture := range architectures {
+			if digest := pin[architecture]; digest != "" {
+				arguments[prefix+"_SHA256_"+strings.ToUpper(architecture)] = digest
+			}
+		}
 	}
 
 	return arguments
