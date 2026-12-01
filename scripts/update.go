@@ -25,6 +25,7 @@ const (
 	minimumLine    = "1.24"
 	releasesURL    = "https://go.dev/dl/?mode=json&include=all"
 	moduleProxyURL = "https://proxy.golang.org/"
+	dockerImage    = "docker.io/library/docker:29-cli"
 )
 
 var (
@@ -129,7 +130,7 @@ func update(ctx context.Context) error {
 		return err
 	}
 
-	toolPins, err := resolveTools(ctx)
+	toolPins, err := resolveTools(ctx, toolPinsBefore)
 	if err != nil {
 		return err
 	}
@@ -294,7 +295,7 @@ func registryOptions(ctx context.Context) []crane.Option {
 	}}
 }
 
-func resolveTools(ctx context.Context) (configuration, error) {
+func resolveTools(ctx context.Context, toolPinsBefore configuration) (configuration, error) {
 	pins := configuration{}
 	for _, tool := range tools {
 		releases, err := tool.releases(ctx)
@@ -309,6 +310,23 @@ func resolveTools(ctx context.Context) (configuration, error) {
 
 		pins[tool.name] = pin
 	}
+
+	pinned := ""
+	if toolPinsBefore["docker"]["image"] == dockerImage {
+		pinned = toolPinsBefore["docker"]["digest"]
+	}
+
+	digest, err := fetchDigest(ctx, dockerImage, pinned)
+	if err != nil {
+		return nil, err
+	}
+
+	if digest = cmp.Or(digest, pinned); digest == "" {
+		return nil, fmt.Errorf("%s has no image for every architecture", dockerImage)
+	}
+
+	pins.set("docker", "image", dockerImage)
+	pins.set("docker", "digest", digest)
 
 	return pins, nil
 }

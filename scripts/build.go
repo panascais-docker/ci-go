@@ -221,6 +221,12 @@ func buildArguments(toolPins, lines configuration, revision string) map[string]s
 
 	for name, pin := range toolPins {
 		prefix := argumentPrefix(name)
+		if pin["image"] != "" {
+			arguments[prefix+"_IMAGE"] = pin["image"] + "@" + pin["digest"]
+
+			continue
+		}
+
 		arguments[prefix+"_VERSION"] = pin["version"]
 		for _, architecture := range architectures {
 			if digest := pin[architecture]; digest != "" {

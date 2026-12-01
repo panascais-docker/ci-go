@@ -1,5 +1,6 @@
 # syntax=docker.io/docker/dockerfile:1
 ARG BASE_IMAGE=docker.io/library/debian:trixie-slim
+ARG DOCKER_IMAGE=docker.io/library/docker:29-cli
 ARG SYSTEM=debian
 ARG TOOLCHAIN_BASE=base
 
@@ -65,6 +66,8 @@ RUN set -eu && \
     download go.tar.gz "https://dl.google.com/go/go$GO_VERSION.linux-$TARGETARCH.tar.gz" "$go" && \
     tar -xzf go.tar.gz -C /usr/local
 
+FROM ${DOCKER_IMAGE} AS docker
+
 FROM ${BASE_IMAGE} AS alpine
 
 RUN apk add --no-cache \
@@ -90,6 +93,9 @@ RUN apt-get update && \
 FROM ${SYSTEM} AS base
 
 COPY --from=tools /out/ /usr/local/bin/
+COPY --from=docker /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-buildx /usr/local/libexec/docker/cli-plugins/docker-buildx
+COPY --from=docker /usr/local/libexec/docker/cli-plugins/docker-compose /usr/local/libexec/docker/cli-plugins/docker-compose
 
 ARG BASE_FINGERPRINT
 
@@ -111,6 +117,9 @@ RUN mkdir -p /go/bin /go/src && \
 
 # smoke tests
 RUN go version && \
+    docker --version && \
+    docker buildx version && \
+    docker compose version && \
     gobuildcache -h 2>&1 | grep -q -- -max-concurrent-puts && \
     golangci-lint version && \
     govulncheck -version

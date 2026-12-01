@@ -60,6 +60,7 @@ func TestBuildArguments(t *testing.T) {
 	}
 
 	toolPins := configuration{
+		"docker":        {"image": "docker.io/library/docker:29-cli", "digest": "sha256:g"},
 		"gobuildcache":  {"version": "1.9.0"},
 		"golangci-lint": {"version": "2.15.0", "amd64": "sha256:e", "arm64": "sha256:f"},
 	}
@@ -71,6 +72,7 @@ func TestBuildArguments(t *testing.T) {
 		"BUILDER_GO_VERSION":         "1.27.4",
 		"BUILDER_GO_SHA256_AMD64":    "sha256:c",
 		"BUILDER_GO_SHA256_ARM64":    "sha256:d",
+		"DOCKER_IMAGE":               "docker.io/library/docker:29-cli@sha256:g",
 		"GOBUILDCACHE_VERSION":       "1.9.0",
 		"GOLANGCI_LINT_VERSION":      "2.15.0",
 		"GOLANGCI_LINT_SHA256_AMD64": "sha256:e",
