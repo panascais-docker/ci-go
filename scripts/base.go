@@ -70,7 +70,7 @@ func buildBase(variant, platform string) error {
 }
 
 func fetchBase(ctx context.Context, variant, architecture string) (digest, label string, err error) {
-	image, err := crane.Pull(baseImage+":"+variant+"-"+architecture, crane.WithContext(ctx), crane.WithPlatform(&v1.Platform{OS: "linux", Architecture: architecture}))
+	image, err := crane.Pull(baseImage+":"+variant+"-"+architecture, append(toolkit.CraneOptions(ctx, registries[0]), crane.WithPlatform(&v1.Platform{OS: "linux", Architecture: architecture}))...)
 	if err != nil {
 		return "", "", err
 	}

@@ -49,12 +49,6 @@ func plan(ctx context.Context, force bool) error {
 
 	baseDigests, publishedBases, publishedLines := configuration{}, configuration{}, configuration{}
 	if !force {
-		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			if err := registries[0].Login(); err != nil {
-				return err
-			}
-		}
-
 		for _, variant := range toolkit.SortedKeys(sources.basePins) {
 			for _, architecture := range architectures {
 				digest, label, err := fetchBase(ctx, variant, architecture)
