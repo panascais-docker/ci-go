@@ -2,9 +2,7 @@ package main
 
 import (
 	"context"
-	"errors"
 	"fmt"
-	"net/http"
 	"os"
 	"runtime"
 	"slices"
@@ -12,7 +10,7 @@ import (
 
 	"github.com/google/go-containerregistry/pkg/crane"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
-	"github.com/google/go-containerregistry/pkg/v1/remote/transport"
+	"github.com/panascais-docker/toolkit"
 	"github.com/spf13/cobra"
 )
 
@@ -39,8 +37,8 @@ func buildBase(variant, platform string) error {
 	}
 
 	image, digest := sources.basePins[variant]["image"], sources.basePins[variant]["digest"]
-	if image == "" || !digestPattern.MatchString(digest) {
-		return fmt.Errorf("invalid variant %q, expected one of %s", variant, strings.Join(sortedKeys(sources.basePins), ", "))
+	if image == "" || !toolkit.DigestPattern.MatchString(digest) {
+		return fmt.Errorf("invalid variant %q, expected one of %s", variant, strings.Join(toolkit.SortedKeys(sources.basePins), ", "))
 	}
 
 	_, architecture, _ := strings.Cut(platform, "/")
@@ -61,7 +59,7 @@ func buildBase(variant, platform string) error {
 	}
 
 	for _, registry := range registries {
-		if err := registry.login(); err != nil {
+		if err := registry.Login(); err != nil {
 			return err
 		}
 	}
@@ -104,17 +102,6 @@ func fetchBaseDigests(ctx context.Context, variants []string) (configuration, er
 	}
 
 	return digests, nil
-}
-
-func missing(err error) bool {
-	transportError, found := errors.AsType[*transport.Error](err)
-	if !found {
-		return false
-	}
-
-	return transportError.StatusCode == http.StatusNotFound || slices.ContainsFunc(transportError.Errors, func(diagnostic transport.Diagnostic) bool {
-		return diagnostic.Code == transport.ManifestUnknownErrorCode
-	})
 }
 
 func lineFingerprints(sources sources, baseDigests configuration) configuration {

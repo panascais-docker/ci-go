@@ -5,9 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"maps"
-	"math/rand/v2"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -17,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/panascais-docker/toolkit"
 	"github.com/spf13/cobra"
 )
 
@@ -25,17 +24,10 @@ const (
 	defaultVariant   = "trixie"
 )
 
-type registry struct {
-	host        string
-	image       string
-	secrets     string
-	parallelism int
-}
-
-var registries = []registry{
-	{host: "ghcr.io", image: "ghcr.io/panascais-docker/ci-go/ci-go", secrets: "CONTAINER", parallelism: 4},
-	{image: "panascais/ci-go", secrets: "DOCKER", parallelism: 1},
-	{host: "quay.io", image: "quay.io/panascais/ci-go", secrets: "QUAY", parallelism: 4},
+var registries = []toolkit.Registry{
+	{Host: "ghcr.io", Image: "ghcr.io/panascais-docker/ci-go/ci-go", Secrets: "CONTAINER", Parallelism: 4},
+	{Image: "panascais/ci-go", Secrets: "DOCKER", Parallelism: 2},
+	{Host: "quay.io", Image: "quay.io/panascais/ci-go", Secrets: "QUAY", Parallelism: 4},
 }
 
 type build struct {
@@ -84,17 +76,17 @@ func buildCommand() *cobra.Command {
 }
 
 func buildLine(ctx context.Context, line, platform string) error {
-	lines, err := readConfiguration(linesFile)
+	lines, err := toolkit.ReadConfiguration[toolkit.Configuration](linesFile)
 	if err != nil {
 		return err
 	}
 
-	basePins, err := readConfiguration(basesFile)
+	basePins, err := toolkit.ReadConfiguration[toolkit.Configuration](basesFile)
 	if err != nil {
 		return err
 	}
 
-	toolPins, err := readConfiguration(toolsFile)
+	toolPins, err := toolkit.ReadConfiguration[toolkit.Configuration](toolsFile)
 	if err != nil {
 		return err
 	}
@@ -108,12 +100,12 @@ func buildLine(ctx context.Context, line, platform string) error {
 
 	revision := "local"
 	if pushing {
-		if revision, err = output("git", "rev-parse", "--short", "HEAD"); err != nil {
+		if revision, err = toolkit.Output("git", "rev-parse", "--short", "HEAD"); err != nil {
 			return err
 		}
 
 		for _, registry := range registries {
-			if err := registry.login(); err != nil {
+			if err := registry.Login(); err != nil {
 				return err
 			}
 		}
@@ -147,7 +139,7 @@ func buildLine(ctx context.Context, line, platform string) error {
 
 func planBuilds(line string, lines, basePins configuration) ([]build, error) {
 	if _, found := lines[line]; !found {
-		return nil, fmt.Errorf("invalid line %q, expected one of %s", line, strings.Join(sortedKeys(lines), ", "))
+		return nil, fmt.Errorf("invalid line %q, expected one of %s", line, strings.Join(toolkit.SortedKeys(lines), ", "))
 	}
 
 	pin := lines[line]
@@ -156,15 +148,15 @@ func planBuilds(line string, lines, basePins configuration) ([]build, error) {
 	}
 
 	for _, architecture := range architectures {
-		if !digestPattern.MatchString(pin[architecture]) {
+		if !toolkit.DigestPattern.MatchString(pin[architecture]) {
 			return nil, fmt.Errorf("invalid go %s digest %q for %s", architecture, pin[architecture], line)
 		}
 	}
 
 	var builds []build
-	for _, variant := range sortedKeys(basePins) {
+	for _, variant := range toolkit.SortedKeys(basePins) {
 		image, digest := basePins[variant]["image"], basePins[variant]["digest"]
-		if image == "" || !digestPattern.MatchString(digest) {
+		if image == "" || !toolkit.DigestPattern.MatchString(digest) {
 			return nil, fmt.Errorf("invalid %s base %q@%q", variant, image, digest)
 		}
 
@@ -173,7 +165,7 @@ func planBuilds(line string, lines, basePins configuration) ([]build, error) {
 			variant: variant,
 			base:    image + "@" + digest,
 			pin:     pin,
-			names:   resolveNames(sortedKeys(lines), line, variant, pin["version"]),
+			names:   resolveNames(toolkit.SortedKeys(lines), line, variant, pin["version"]),
 		})
 	}
 
@@ -194,11 +186,11 @@ func aliases(lines []string, line, version, suffix string) []string {
 	sameMajor := where(lines, func(candidate string) bool { return strings.HasPrefix(candidate, major+".") })
 
 	names := []string{line + suffix, version + suffix}
-	if slices.MaxFunc(sameMajor, compareKeys) == line {
+	if slices.MaxFunc(sameMajor, toolkit.CompareKeys) == line {
 		names = append(names, major+suffix)
 	}
 
-	if slices.MaxFunc(lines, compareKeys) == line {
+	if slices.MaxFunc(lines, toolkit.CompareKeys) == line {
 		names = append(names, "latest"+suffix)
 	}
 
@@ -210,7 +202,7 @@ func where(lines []string, keep func(string) bool) []string {
 }
 
 func buildArguments(toolPins, lines configuration, revision string) map[string]string {
-	builder := lines[slices.MaxFunc(sortedKeys(lines), compareKeys)]
+	builder := lines[slices.MaxFunc(toolkit.SortedKeys(lines), toolkit.CompareKeys)]
 	arguments := map[string]string{
 		"BUILD_DATE":              time.Now().UTC().Format(time.RFC3339),
 		"BUILDER_GO_VERSION":      builder["version"],
@@ -263,11 +255,11 @@ func (build build) system() string {
 	return "debian"
 }
 
-func (build build) tags(registries ...registry) []string {
+func (build build) tags(registries ...toolkit.Registry) []string {
 	var tags []string
 	for _, registry := range registries {
 		for _, name := range build.names {
-			tags = append(tags, registry.image+":"+name)
+			tags = append(tags, registry.Image+":"+name)
 		}
 	}
 
@@ -275,57 +267,30 @@ func (build build) tags(registries ...registry) []string {
 }
 
 func push(builds []build, arguments map[string]string, platform string) error {
-	var images []string
-	for _, registry := range registries {
-		images = append(images, registry.image)
-	}
-
 	metadataFile := filepath.Join(os.TempDir(), "ci-go-metadata.json")
-	push := func(build) ([]string, []string) {
-		return nil, []string{`type=image,"name=` + strings.Join(images, ",") + `",push-by-digest=true,name-canonical=true,push=true`}
-	}
+	push := func(build) ([]string, []string) { return nil, []string{toolkit.PushOutput(registries[0])} }
 	if err := bake(builds, arguments, platform, "image", push, "--metadata-file", metadataFile); err != nil {
 		return err
 	}
 
-	pushed, err := readPushedDigests(metadataFile, builds)
-	if err != nil {
-		return err
+	targets := make([]string, len(builds))
+	for index, build := range builds {
+		targets[index] = build.target()
 	}
 
-	if err := os.MkdirAll(digestsDirectory, 0o755); err != nil {
+	digests, err := toolkit.ReadBakeDigests(metadataFile, targets)
+	if err != nil {
 		return err
 	}
 
 	_, architecture, _ := strings.Cut(platform, "/")
-
-	return writeConfiguration(filepath.Join(digestsDirectory, builds[0].line+"-"+architecture+".json"), pushed)
-}
-
-func readPushedDigests(metadataFile string, builds []build) (configuration, error) {
-	content, err := os.ReadFile(metadataFile)
-	if err != nil {
-		return nil, err
-	}
-
-	var metadata map[string]json.RawMessage
-	if err := json.Unmarshal(content, &metadata); err != nil {
-		return nil, fmt.Errorf("parsing %s: %w", metadataFile, err)
-	}
-
-	pushed := configuration{}
-	for _, build := range builds {
-		var result struct {
-			Digest string `json:"containerimage.digest"`
+	for _, target := range targets {
+		if err := toolkit.WriteDigest(digestsDirectory, target, architecture, digests[target]); err != nil {
+			return err
 		}
-		if err := json.Unmarshal(metadata[build.target()], &result); err != nil || !digestPattern.MatchString(result.Digest) {
-			return nil, fmt.Errorf("no pushed digest for %s in %s", build.target(), metadataFile)
-		}
-
-		pushed.set(build.line, build.variant, result.Digest)
 	}
 
-	return pushed, nil
+	return nil
 }
 
 func bake(builds []build, arguments map[string]string, platform, stage string, export export, flags ...string) error {
@@ -334,8 +299,8 @@ func bake(builds []build, arguments map[string]string, platform, stage string, e
 		return err
 	}
 
-	return retryRateLimited(func() *exec.Cmd {
-		process := command("docker", slices.Concat([]string{"buildx", "bake", "--file", "-", "--progress=plain"}, flags)...)
+	return toolkit.Retry(func() *exec.Cmd {
+		process := toolkit.Command("docker", slices.Concat([]string{"buildx", "bake", "--file", "-", "--progress=plain"}, flags)...)
 		process.Stdin = bytes.NewReader(definition)
 
 		return process
@@ -371,50 +336,4 @@ func bakeDefinition(builds []build, arguments map[string]string, platform, stage
 		Group:  map[string]bakeGroup{"default": {Targets: slices.Sorted(maps.Keys(targets))}},
 		Target: targets,
 	})
-}
-
-func (registry registry) login() error {
-	arguments := []string{"login"}
-	if registry.host != "" {
-		arguments = append(arguments, registry.host)
-	}
-
-	login := command("docker", append(arguments, "-u", os.Getenv(registry.secrets+"_REGISTRY_USERNAME"), "--password-stdin")...)
-	login.Stdout = os.Stderr
-	login.Stdin = strings.NewReader(os.Getenv(registry.secrets + "_REGISTRY_TOKEN"))
-
-	return login.Run()
-}
-
-func command(name string, arguments ...string) *exec.Cmd {
-	process := exec.Command(name, arguments...)
-	process.Stdout, process.Stderr = os.Stdout, os.Stderr
-
-	return process
-}
-
-func retryRateLimited(create func() *exec.Cmd) error {
-	for attempt := 0; ; attempt++ {
-		var stderr bytes.Buffer
-		process := create()
-		process.Stderr = io.MultiWriter(process.Stderr, &stderr)
-
-		err := process.Run()
-		if err == nil || attempt == 5 || !strings.Contains(stderr.String(), "429 Too Many Requests") {
-			return err
-		}
-
-		delay := time.Duration(30<<attempt)*time.Second + rand.N(30*time.Second)
-		_, _ = fmt.Fprintf(os.Stderr, "rate limited by a registry, retrying in %s\n", delay.Round(time.Second))
-		time.Sleep(delay)
-	}
-}
-
-func output(name string, arguments ...string) (string, error) {
-	process := exec.Command(name, arguments...)
-	process.Stderr = os.Stderr
-
-	result, err := process.Output()
-
-	return strings.TrimSpace(string(result)), err
 }

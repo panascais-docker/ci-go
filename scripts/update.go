@@ -18,6 +18,7 @@ import (
 	"github.com/google/go-containerregistry/pkg/name"
 	v1 "github.com/google/go-containerregistry/pkg/v1"
 	"github.com/google/go-containerregistry/pkg/v1/remote"
+	"github.com/panascais-docker/toolkit"
 	"github.com/spf13/cobra"
 )
 
@@ -30,7 +31,6 @@ const (
 
 var (
 	architectures  = []string{"amd64", "arm64"}
-	digestPattern  = regexp.MustCompile(`^sha256:[0-9a-f]{64}$`)
 	releasePattern = regexp.MustCompile(`^go((\d+\.\d+)\.\d+)$`)
 	bases          = []base{
 		{variant: "alpine", repository: "docker.io/library/alpine", tag: regexp.MustCompile(`^3\.\d+$`)},
@@ -95,17 +95,17 @@ func update(ctx context.Context) error {
 	ctx, cancel := context.WithTimeout(ctx, 5*time.Minute)
 	defer cancel()
 
-	basesBefore, err := readConfiguration(basesFile)
+	basesBefore, err := toolkit.ReadConfiguration[toolkit.Configuration](basesFile)
 	if err != nil {
 		return err
 	}
 
-	linesBefore, err := readConfiguration(linesFile)
+	linesBefore, err := toolkit.ReadConfiguration[toolkit.Configuration](linesFile)
 	if err != nil {
 		return err
 	}
 
-	toolPinsBefore, err := readConfiguration(toolsFile)
+	toolPinsBefore, err := toolkit.ReadConfiguration[toolkit.Configuration](toolsFile)
 	if err != nil {
 		return err
 	}
@@ -142,14 +142,14 @@ func update(ctx context.Context) error {
 	}
 
 	for path, value := range map[string]configuration{basesFile: basePins, linesFile: lines, toolsFile: toolPins} {
-		if err := writeConfiguration(path, value); err != nil {
+		if err := toolkit.WriteConfiguration(path, value); err != nil {
 			return err
 		}
 	}
 
 	changed := changedLines(lines, linesBefore)
 	if !basePins.equal(basesBefore) || !toolPins.equal(toolPinsBefore) {
-		changed = sortedKeys(lines)
+		changed = toolkit.SortedKeys(lines)
 	}
 
 	encoded, err := json.Marshal(changed)
@@ -164,7 +164,7 @@ func update(ctx context.Context) error {
 
 func changedLines(lines, linesBefore configuration) []string {
 	changed := []string{}
-	for _, line := range sortedKeys(lines) {
+	for _, line := range toolkit.SortedKeys(lines) {
 		if lines.changed(linesBefore, line) {
 			changed = append(changed, line)
 		}
@@ -177,12 +177,12 @@ func resolveLines(releases []goRelease) (configuration, error) {
 	newest := map[string]goRelease{}
 	for _, release := range releases {
 		match := releasePattern.FindStringSubmatch(release.Version)
-		if match == nil || !release.Stable || compareKeys(match[2], minimumLine) < 0 {
+		if match == nil || !release.Stable || toolkit.CompareKeys(match[2], minimumLine) < 0 {
 			continue
 		}
 
 		release.Version = match[1]
-		if current, found := newest[match[2]]; !found || compareKeys(current.Version, release.Version) < 0 {
+		if current, found := newest[match[2]]; !found || toolkit.CompareKeys(current.Version, release.Version) < 0 {
 			newest[match[2]] = release
 		}
 	}
@@ -198,7 +198,7 @@ func resolveLines(releases []goRelease) (configuration, error) {
 			index := slices.IndexFunc(release.Files, func(file goFile) bool {
 				return file.OS == "linux" && file.Kind == "archive" && file.Arch == architecture
 			})
-			if index < 0 || !digestPattern.MatchString("sha256:"+release.Files[index].SHA256) {
+			if index < 0 || !toolkit.DigestPattern.MatchString("sha256:"+release.Files[index].SHA256) {
 				return nil, fmt.Errorf("go %s has no linux %s archive with a sha256 digest", release.Version, architecture)
 			}
 
@@ -222,7 +222,7 @@ func resolveBases(ctx context.Context, basesBefore configuration) (configuration
 			return nil, fmt.Errorf("no %s tag in %s matches %s", base.variant, base.repository, base.tag)
 		}
 
-		image := base.repository + ":" + slices.MaxFunc(matching, compareKeys)
+		image := base.repository + ":" + slices.MaxFunc(matching, toolkit.CompareKeys)
 		before := basesBefore[base.variant]
 
 		pinned := ""
@@ -252,7 +252,7 @@ func resolveBases(ctx context.Context, basesBefore configuration) (configuration
 
 func fetchDigest(ctx context.Context, image, pinned string) (string, error) {
 	head, err := crane.Head(image, registryOptions(ctx)...)
-	if missing(err) {
+	if toolkit.Missing(err) {
 		return "", nil
 	}
 
@@ -376,7 +376,7 @@ func (tool tool) pin(releases []githubRelease) (map[string]string, error) {
 		for _, architecture := range architectures {
 			asset := fmt.Sprintf(tool.asset, match[1], architecture)
 			index := slices.IndexFunc(release.Assets, func(candidate githubAsset) bool { return candidate.Name == asset })
-			if index < 0 || !digestPattern.MatchString(release.Assets[index].Digest) {
+			if index < 0 || !toolkit.DigestPattern.MatchString(release.Assets[index].Digest) {
 				return nil, fmt.Errorf("%s %s has no %s with a sha256 digest", tool.name, match[1], asset)
 			}
 

@@ -111,9 +111,3 @@ func TestPin(t *testing.T) {
 		t.Error("pin() without an arm64 asset succeeded, expected an error")
 	}
 }
-
-func TestSortedKeys(t *testing.T) {
-	if keys := sortedKeys(map[string]int{"1.9": 0, "1.27": 0, "1.24": 0, "trixie": 0, "gobuildcache": 0}); !slices.Equal(keys, []string{"gobuildcache", "trixie", "1.9", "1.24", "1.27"}) {
-		t.Errorf("sortedKeys() = %v", keys)
-	}
-}

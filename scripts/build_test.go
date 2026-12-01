@@ -2,9 +2,12 @@ package main
 
 import (
 	"maps"
+	"reflect"
 	"slices"
 	"strings"
 	"testing"
+
+	"github.com/panascais-docker/toolkit"
 )
 
 func TestResolveNames(t *testing.T) {
@@ -90,44 +93,34 @@ func TestPlanManifests(t *testing.T) {
 	basePins := configuration{"trixie": {"image": "docker.io/library/debian:trixie-slim", "digest": digest("a")}}
 	fingerprints := configuration{"1.27": {"trixie": digest("d")}}
 
-	creations, err := planManifests(map[string]configuration{
-		"amd64": {"1.27": {"trixie": digest("b")}},
-		"arm64": {"1.27": {"trixie": digest("c")}},
-	}, lines, basePins, fingerprints)
+	pushed := map[string]toolkit.Configuration{
+		"amd64": {"1_27-trixie": digest("b")},
+		"arm64": {"1_27-trixie": digest("c")},
+	}
+
+	publications, err := planManifests(pushed, lines, basePins, fingerprints)
 	if err != nil {
 		t.Fatal(err)
 	}
 
-	if len(creations) != len(registries) {
-		t.Fatalf("planManifests() = %d creations, expected %d", len(creations), len(registries))
+	expected := []toolkit.Publication{{
+		Fingerprint: digest("d"),
+		Names:       []string{"1.27-trixie", "1.27.4-trixie", "1-trixie", "latest-trixie", "1.27", "1.27.4", "1", "latest"},
+		Manifests:   []string{digest("b"), digest("c")},
+	}}
+	if !reflect.DeepEqual(publications, expected) {
+		t.Errorf("planManifests() = %+v, expected %+v", publications, expected)
 	}
 
-	expected := []string{
-		"buildx", "imagetools", "create",
-		"--annotation", "index:net.panascais.docker.ci-go.fingerprint=" + digest("d"),
-		"--tag", "quay.io/panascais/ci-go:1.27-trixie",
-		"--tag", "quay.io/panascais/ci-go:1.27.4-trixie",
-		"--tag", "quay.io/panascais/ci-go:1-trixie",
-		"--tag", "quay.io/panascais/ci-go:latest-trixie",
-		"--tag", "quay.io/panascais/ci-go:1.27",
-		"--tag", "quay.io/panascais/ci-go:1.27.4",
-		"--tag", "quay.io/panascais/ci-go:1",
-		"--tag", "quay.io/panascais/ci-go:latest",
-		"ghcr.io/panascais-docker/ci-go/ci-go@" + digest("b"),
-		"ghcr.io/panascais-docker/ci-go/ci-go@" + digest("c"),
-	}
-	if !slices.Equal(creations[2].arguments, expected) {
-		t.Errorf("planManifests() = %q, expected %q", creations[2].arguments, expected)
-	}
-
-	if _, err := planManifests(map[string]configuration{"amd64": {"1.27": {"trixie": digest("b")}}}, lines, basePins, fingerprints); err == nil {
+	if _, err := planManifests(map[string]toolkit.Configuration{"amd64": {"1_27-trixie": digest("b")}}, lines, basePins, fingerprints); err == nil {
 		t.Error("planManifests() without an arm64 digest succeeded, expected an error")
 	}
 
-	if _, err := planManifests(map[string]configuration{
-		"amd64": {"1.27": {"trixie": digest("b")}},
-		"arm64": {"1.27": {"trixie": digest("c")}},
-	}, lines, basePins, configuration{}); err == nil {
+	if _, err := planManifests(pushed, lines, basePins, configuration{}); err == nil {
 		t.Error("planManifests() without a fingerprint succeeded, expected an error")
+	}
+
+	if _, err := planManifests(map[string]toolkit.Configuration{"amd64": {"1_26-trixie": digest("b")}}, lines, basePins, fingerprints); err == nil {
+		t.Error("planManifests() with a digest of an unknown line succeeded, expected an error")
 	}
 }

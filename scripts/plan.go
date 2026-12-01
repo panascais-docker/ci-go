@@ -1,7 +1,6 @@
 package main
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
@@ -9,8 +8,7 @@ import (
 	"slices"
 	"time"
 
-	"github.com/google/go-containerregistry/pkg/crane"
-	v1 "github.com/google/go-containerregistry/pkg/v1"
+	"github.com/panascais-docker/toolkit"
 	"github.com/spf13/cobra"
 )
 
@@ -43,7 +41,7 @@ func plan(ctx context.Context, force bool) error {
 	}
 
 	expectedBases := configuration{}
-	for _, variant := range sortedKeys(sources.basePins) {
+	for _, variant := range toolkit.SortedKeys(sources.basePins) {
 		for _, architecture := range architectures {
 			expectedBases.set(variant, architecture, sources.baseFingerprint(variant, architecture))
 		}
@@ -52,15 +50,15 @@ func plan(ctx context.Context, force bool) error {
 	baseDigests, publishedBases, publishedLines := configuration{}, configuration{}, configuration{}
 	if !force {
 		if os.Getenv("GITHUB_ACTIONS") == "true" {
-			if err := registries[0].login(); err != nil {
+			if err := registries[0].Login(); err != nil {
 				return err
 			}
 		}
 
-		for _, variant := range sortedKeys(sources.basePins) {
+		for _, variant := range toolkit.SortedKeys(sources.basePins) {
 			for _, architecture := range architectures {
 				digest, label, err := fetchBase(ctx, variant, architecture)
-				if missing(err) {
+				if toolkit.Missing(err) {
 					_, _ = fmt.Fprintf(os.Stderr, "%s:%s-%s is missing\n", baseImage, variant, architecture)
 
 					continue
@@ -75,11 +73,13 @@ func plan(ctx context.Context, force bool) error {
 			}
 		}
 
-		for _, line := range sortedKeys(sources.lines) {
-			for _, variant := range sortedKeys(sources.basePins) {
-				annotation, err := publishedFingerprint(ctx, registries[0].image+":"+sources.lines[line]["version"]+"-"+variant)
-				if missing(err) {
-					_, _ = fmt.Fprintf(os.Stderr, "%s:%s-%s is missing\n", registries[0].image, sources.lines[line]["version"], variant)
+		for _, line := range toolkit.SortedKeys(sources.lines) {
+			for _, variant := range toolkit.SortedKeys(sources.basePins) {
+				image := registries[0].Image + ":" + sources.lines[line]["version"] + "-" + variant
+
+				annotation, err := toolkit.PublishedFingerprint(ctx, image, fingerprintAnnotation)
+				if toolkit.Missing(err) {
+					_, _ = fmt.Fprintf(os.Stderr, "%s is missing\n", image)
 
 					continue
 				}
@@ -111,24 +111,10 @@ func plan(ctx context.Context, force bool) error {
 	return nil
 }
 
-func publishedFingerprint(ctx context.Context, image string) (string, error) {
-	manifest, err := crane.Manifest(image, crane.WithContext(ctx))
-	if err != nil {
-		return "", err
-	}
-
-	index, err := v1.ParseIndexManifest(bytes.NewReader(manifest))
-	if err != nil {
-		return "", err
-	}
-
-	return index.Annotations[lineAnnotation], nil
-}
-
 func planStale(expectedBases, publishedBases, expectedLines, publishedLines configuration, force bool) ([]staleBase, []string) {
 	bases := []staleBase{}
 	staleVariants := map[string]bool{}
-	for _, variant := range sortedKeys(expectedBases) {
+	for _, variant := range toolkit.SortedKeys(expectedBases) {
 		for _, architecture := range architectures {
 			if force || publishedBases[variant][architecture] != expectedBases[variant][architecture] {
 				bases = append(bases, staleBase{Variant: variant, Architecture: architecture})
@@ -138,8 +124,8 @@ func planStale(expectedBases, publishedBases, expectedLines, publishedLines conf
 	}
 
 	lines := []string{}
-	for _, line := range slices.Backward(sortedKeys(expectedLines)) {
-		for _, variant := range sortedKeys(expectedBases) {
+	for _, line := range slices.Backward(toolkit.SortedKeys(expectedLines)) {
+		for _, variant := range toolkit.SortedKeys(expectedBases) {
 			if force || staleVariants[variant] || publishedLines[line][variant] != expectedLines[line][variant] {
 				lines = append(lines, line)
 
