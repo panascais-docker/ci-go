@@ -75,9 +75,10 @@ func plan(ctx context.Context, force bool) error {
 
 		for _, line := range toolkit.SortedKeys(sources.lines) {
 			for _, variant := range toolkit.SortedKeys(sources.basePins) {
-				image := registries[0].Image + ":" + sources.lines[line]["version"] + "-" + variant
+				tag := sources.lines[line]["version"] + "-" + variant
+				image := registries[0].Image + ":" + tag
 
-				annotation, err := toolkit.PublishedFingerprint(ctx, image, fingerprintAnnotation)
+				annotation, err := toolkit.PublishedFingerprint(ctx, registries[0], tag, fingerprintAnnotation)
 				if toolkit.Missing(err) {
 					_, _ = fmt.Fprintf(os.Stderr, "%s is missing\n", image)
 
