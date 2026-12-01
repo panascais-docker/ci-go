@@ -77,7 +77,7 @@ func plan(ctx context.Context, force bool) error {
 
 		for _, line := range sortedKeys(sources.lines) {
 			for _, variant := range sortedKeys(sources.basePins) {
-				annotation, err := fetchLineAnnotation(ctx, sources.lines[line]["version"]+"-"+variant)
+				annotation, err := publishedFingerprint(ctx, registries[0].image+":"+sources.lines[line]["version"]+"-"+variant)
 				if missing(err) {
 					_, _ = fmt.Fprintf(os.Stderr, "%s:%s-%s is missing\n", registries[0].image, sources.lines[line]["version"], variant)
 
@@ -111,8 +111,8 @@ func plan(ctx context.Context, force bool) error {
 	return nil
 }
 
-func fetchLineAnnotation(ctx context.Context, tag string) (string, error) {
-	manifest, err := crane.Manifest(registries[0].image+":"+tag, crane.WithContext(ctx))
+func publishedFingerprint(ctx context.Context, image string) (string, error) {
+	manifest, err := crane.Manifest(image, crane.WithContext(ctx))
 	if err != nil {
 		return "", err
 	}

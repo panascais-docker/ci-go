@@ -163,7 +163,7 @@ jobs:
             - name: tag the multi-platform docker container images
               id: publish
               run: |
-                  go run ./scripts publish
+                  go run ./scripts publish ${{ github.event_name == 'schedule' && '--force' || '' }}
               env:
                   CONTAINER_REGISTRY_TOKEN: ${{ secrets.CONTAINER_REGISTRY_TOKEN }}
                   CONTAINER_REGISTRY_USERNAME: ${{ secrets.CONTAINER_REGISTRY_USERNAME }}
