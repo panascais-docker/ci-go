@@ -1,6 +1,6 @@
 {
     "docker": {
-        "digest": "sha256:960ff7847fdf81be967b26b92fb38d89a2c887452d9c4e235e82b39737183967",
+        "digest": "sha256:eade43d42d61395f3378ab33afb671f8f31cdc1429a525341911346348173c35",
         "image": "docker.io/library/docker:29-cli"
     },
     "gobuildcache": {
@@ -12,6 +12,6 @@
         "version": "2.16.0"
     },
     "govulncheck": {
-        "version": "1.10.0"
+        "version": "1.11.0"
     }
 }
