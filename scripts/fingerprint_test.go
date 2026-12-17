@@ -10,7 +10,7 @@ import (
 
 func TestBaseFingerprint(t *testing.T) {
 	sources := sources{
-		basePins: configuration{"alpine": {"image": "docker.io/library/alpine:3.24", "digest": "sha256:a"}},
+		basePins: configuration{"alpine": {"image": "docker.io/library/alpine:3.25", "digest": "sha256:a"}},
 		lines: configuration{
 			"1.9":  {"version": "1.9.7", "amd64": "sha256:x", "arm64": "sha256:y"},
 			"1.27": {"version": "1.27.4", "amd64": "sha256:b", "arm64": "sha256:c"},
@@ -22,7 +22,7 @@ func TestBaseFingerprint(t *testing.T) {
 
 	expected := toolkit.Fingerprint(map[string]string{
 		"architecture":         "arm64",
-		"base":                 "docker.io/library/alpine:3.24@sha256:a",
+		"base":                 "docker.io/library/alpine:3.25@sha256:a",
 		"builder.version":      "1.27.4",
 		"builder.amd64":        "sha256:b",
 		"builder.arm64":        "sha256:c",

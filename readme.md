@@ -6,7 +6,7 @@
 [![Docker Image Size](https://img.shields.io/docker/image-size/panascais/ci-go.svg?style=flat-square)](https://hub.docker.com/r/panascais/ci-go)
 [![License](https://img.shields.io/github/license/panascais-docker/ci-go.svg?style=flat-square)](https://hub.docker.com/r/panascais/ci-go)
 
-Go CI images for `linux/amd64` and `linux/arm64`. Each image installs the official Go toolchain from [go.dev](https://go.dev/dl/) on Debian trixie or alpine 3.24. They come with [`gobuildcache`](https://github.com/richardartoul/gobuildcache) for a shared build cache, [`golangci-lint`](https://golangci-lint.run) for linting, [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) for known vulnerabilities and the [`docker`](https://github.com/docker/cli) client for image builds. `CGO_ENABLED=0 go build` produces a static binary without extra setup.
+Go CI images for `linux/amd64` and `linux/arm64`. Each image installs the official Go toolchain from [go.dev](https://go.dev/dl/) on Debian trixie or alpine 3.25. They come with [`gobuildcache`](https://github.com/richardartoul/gobuildcache) for a shared build cache, [`golangci-lint`](https://golangci-lint.run) for linting, [`govulncheck`](https://pkg.go.dev/golang.org/x/vuln/cmd/govulncheck) for known vulnerabilities and the [`docker`](https://github.com/docker/cli) client for image builds. `CGO_ENABLED=0 go build` produces a static binary without extra setup.
 
 | **Tag:**    | **Command:**                       | **Go Version:** | **Variants:**      |
 | ----------- | ---------------------------------- | --------------- | ------------------ |

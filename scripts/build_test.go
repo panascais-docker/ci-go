@@ -30,7 +30,7 @@ func TestResolveNames(t *testing.T) {
 
 func TestPlanBuilds(t *testing.T) {
 	digest := func(character string) string { return "sha256:" + strings.Repeat(character, 64) }
-	basePins := configuration{"alpine": {"image": "docker.io/library/alpine:3.24", "digest": digest("a")}, "trixie": {"image": "docker.io/library/debian:trixie-slim", "digest": digest("a")}}
+	basePins := configuration{"alpine": {"image": "docker.io/library/alpine:3.25", "digest": digest("a")}, "trixie": {"image": "docker.io/library/debian:trixie-slim", "digest": digest("a")}}
 	pin := map[string]string{"version": "1.27.4", "amd64": digest("b"), "arm64": digest("c")}
 
 	builds, err := planBuilds("1.27", configuration{"1.27": pin}, basePins)
@@ -47,7 +47,7 @@ func TestPlanBuilds(t *testing.T) {
 	}{
 		{configuration{"1.27": {"version": "1.26.4", "amd64": digest("b"), "arm64": digest("c")}}, basePins},
 		{configuration{"1.27": {"version": "1.27.4", "amd64": digest("b")}}, basePins},
-		{configuration{"1.27": pin}, configuration{"alpine": {"image": "docker.io/library/alpine:3.24", "digest": "latest"}}},
+		{configuration{"1.27": pin}, configuration{"alpine": {"image": "docker.io/library/alpine:3.25", "digest": "latest"}}},
 		{configuration{"1.26": pin}, basePins},
 	} {
 		if _, err := planBuilds("1.27", testCase.lines, testCase.basePins); err == nil {

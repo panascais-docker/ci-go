@@ -4,7 +4,7 @@ ARG DOCKER_IMAGE=docker.io/library/docker:29-cli
 ARG SYSTEM=debian
 ARG TOOLCHAIN_BASE=base
 
-FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.24 AS tools
+FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.25 AS tools
 
 ARG TARGETARCH
 ARG BUILDARCH
@@ -47,7 +47,7 @@ RUN set -eu && \
     find /root/go/bin -type f -exec mv {} /out/ \; && \
     mv "golangci-lint-$GOLANGCI_LINT_VERSION-linux-$TARGETARCH/golangci-lint" /out/
 
-FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.24 AS go
+FROM --platform=$BUILDPLATFORM docker.io/library/alpine:3.25 AS go
 
 ARG TARGETARCH
 ARG GO_VERSION
